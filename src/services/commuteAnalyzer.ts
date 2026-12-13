@@ -1,4 +1,4 @@
-import type { AnalysisResult, ScheduleRow, CommuteModeFilter, SeverityType, CorridorType } from '../types/commute';
+import type { AnalysisResult, ScheduleRow, CommuteModeFilter, SeverityType, CorridorType, BestBusRoute, FeederAssessment } from '../types/commute';
 import { BEST_BUS_ROUTES, CORRIDOR_STATIONS, SUNDAY_MEGA_BLOCK_PACK, WEEKDAY_PEAK_PACK } from '../data/mumbaiTransitData';
 
 export { CORRIDOR_STATIONS, SUNDAY_MEGA_BLOCK_PACK, WEEKDAY_PEAK_PACK };
@@ -72,6 +72,39 @@ export function calculateFeederBuffer(routeId: string, departureMinutes: number)
   return ROUTE_PEAK_BUFFERS[routeId] ?? 10;
 }
 
+const normalizeStop = (name: string) => name.toLowerCase().replace(/\([^)]*\)/g, ' ').replace(/\b(station|depot)\b/g, ' ').replace(/\s+/g, ' ').trim();
+const STATUS_RANK = { ACTIVE: 0, DIVERTED: 1, CURTAILED: 2 } as const;
+
+/**
+ * Assesses every BEST feeder against the selected trip and ranks them: ACTIVE first, then DIVERTED,
+ * then CURTAILED. A CURTAILED route whose currently served stops no longer reach the trip's origin or
+ * destination is marked servesTrip=false and is never recommended. Only routes that run between the
+ * trip's endpoints are candidates; when none do, every route is a generic candidate.
+ */
+export function assessBestFeeders(origin: string, destination: string, routes: BestBusRoute[] = BEST_BUS_ROUTES): FeederAssessment[] {
+  const o = normalizeStop(origin), d = normalizeStop(destination);
+  const has = (stops: string[], stop: string) => stops.some(s => normalizeStop(s) === stop);
+  const direct = routes.filter(r => has(r.stops, o) && has(r.stops, d));
+  const candidates = direct.length ? direct : routes;
+  const assessed: FeederAssessment[] = routes.map(route => {
+    const servedStops = route.status === 'CURTAILED' ? (route.servedStops ?? route.stops) : route.stops;
+    const isCandidate = candidates.includes(route);
+    const servesTrip = !(direct.length && isCandidate) || (has(servedStops, o) && has(servedStops, d));
+    const dropped = route.stops.filter(s => !servedStops.includes(s));
+    const note = route.status === 'CURTAILED'
+      ? (servesTrip ? 'Curtailed: now runs only to ' + servedStops[servedStops.length - 1] + (dropped.length ? ' (no service to ' + dropped.join(', ') + ')' : '') + '.' : 'Curtailed: no longer reaches ' + (has(servedStops, d) ? origin : destination) + '. Not recommended for this trip.')
+      : route.status === 'DIVERTED' && route.diversion
+      ? 'Diverted via ' + route.diversion.via + ' (' + route.diversion.reason + '). Allow extra travel time.'
+      : 'Running on the normal route.';
+    return { routeNo: route.routeNo, name: route.name, serviceType: route.serviceType, status: route.status, servedStops, diversion: route.diversion, servesTrip, recommended: false, note };
+  });
+  const order = (a: FeederAssessment) => STATUS_RANK[a.status] + (a.servesTrip ? 0 : 10) + (candidates.some(r => r.routeNo === a.routeNo) ? 0 : 5);
+  const ranked = assessed.map((a, i) => ({ a, i })).sort((x, y) => order(x.a) - order(y.a) || x.i - y.i).map(x => x.a);
+  const pick = ranked.find(a => a.servesTrip && candidates.some(r => r.routeNo === a.routeNo));
+  if (pick) pick.recommended = true;
+  return ranked;
+}
+
 export interface AnalyzeInput { origin: string; destination: string; departure_time: string; buffer_minutes?: number; mode?: CommuteModeFilter; advisories_text?: string; tone?: 'casual' | 'formal'; }
 export function analyzeCommuteLocal(request: AnalyzeInput): AnalysisResult {
   if (request.origin.trim().toLowerCase() === request.destination.trim().toLowerCase()) {
@@ -121,15 +154,26 @@ export function analyzeCommuteLocal(request: AnalyzeInput): AnalysisResult {
     const time = formatClock(dep + (i - 1) * 15), blocked = impacted && i === 2;
     schedules.push({ id: `train-${request.origin}-${request.destination}-${i}`, mode: 'Train', lineOrRoute: `${i % 2 ? 'Slow' : 'Fast'} Local · ${i + 1}`, trainType: i % 2 ? 'Slow' : 'Fast', scheduledDeparture: time, adjustedDeparture: time, durationMins: 45, adjustedDurationMins: blocked ? 70 : 45, status: blocked ? 'Cancelled' : 'Available', statusNote: blocked ? 'Affected by matched advisory' : 'Scheduled service', platformOrFrequency: `Platform ${(i % 3) + 1}` });
   }
-  if (mode !== 'Train') BEST_BUS_ROUTES.forEach((bus, i) => schedules.push({ id: `best-${bus.routeNo}-${request.origin}-${request.destination}`, mode: 'BEST', lineOrRoute: `${bus.routeNo} (${bus.name})`, scheduledDeparture: formatClock(dep + i * 12), adjustedDeparture: formatClock(dep + i * 12), durationMins: bus.durationMins, adjustedDurationMins: bus.durationMins, status: 'Available', statusNote: bus.frequency, platformOrFrequency: bus.frequency, stopByStop: bus.stops.map((station, j) => ({ station, timeOffsetMins: j * 10 })) }));
-  const feederBuffer = calculateFeederBuffer(BEST_BUS_ROUTES[0]?.routeNo ?? '398 Ltd', dep);
+  const feederRoutes = assessBestFeeders(request.origin, request.destination);
+  if (mode !== 'Train') feederRoutes.forEach((feeder, i) => {
+    const bus = BEST_BUS_ROUTES.find(r => r.routeNo === feeder.routeNo)!;
+    const status: ScheduleRow['status'] = feeder.status === 'DIVERTED' ? 'Diverted' : !feeder.servesTrip ? 'Cancelled' : 'Available';
+    const statusNote = feeder.status === 'ACTIVE' ? bus.frequency : `${feeder.note} ${bus.frequency}`;
+    schedules.push({ id: `best-${bus.routeNo}-${request.origin}-${request.destination}`, mode: 'BEST', lineOrRoute: `${bus.routeNo} (${bus.name})`, scheduledDeparture: formatClock(dep + i * 12), adjustedDeparture: formatClock(dep + i * 12), durationMins: bus.durationMins, adjustedDurationMins: bus.durationMins, status, statusNote, serviceType: bus.serviceType, routeStatus: bus.status, platformOrFrequency: bus.frequency, stopByStop: feeder.servedStops.map((station, j) => ({ station, timeOffsetMins: j * 10 })) });
+  });
+  const recommendedFeeder = feederRoutes.find(f => f.recommended);
+  const feederBuffer = recommendedFeeder ? calculateFeederBuffer(recommendedFeeder.routeNo, dep) : 0;
+  const bestOption = recommendedFeeder
+    ? { name: `BEST bus ${recommendedFeeder.routeNo}`, type: 'BEST' as const, travelTimeMins: 55 + feederBuffer, delayMins: feederBuffer, peakBufferMins: feederBuffer, disruptionExposure: recommendedFeeder.status === 'DIVERTED' ? 'Medium' as const : 'None' as const, feederRouteNo: recommendedFeeder.routeNo, feederServiceType: recommendedFeeder.serviceType, feederStatus: recommendedFeeder.status,
+        tradeOff: recommendedFeeder.status === 'DIVERTED' ? `Route ${recommendedFeeder.routeNo} is diverted: ${recommendedFeeder.note}` : feederBuffer > 0 ? `Avoids railway disruptions; includes +${feederBuffer}m peak-hour road congestion buffer.` : 'Avoids railway disruptions; road traffic may vary.' }
+    : { name: 'BEST bus route', type: 'BEST' as const, travelTimeMins: 55, delayMins: 0, peakBufferMins: 0, disruptionExposure: 'High' as const, tradeOff: 'No BEST feeder currently serves this trip (affected routes are curtailed). Use rail or another route.' };
   const rerouteOptions = [
     { name: 'Fast Local', type: 'Train' as const, travelTimeMins: 45, delayMins: impacted ? 10 : 0, disruptionExposure: 'Low' as const, tradeOff: 'Faster rail alternative where available.' },
-    { name: 'BEST bus route', type: 'BEST' as const, travelTimeMins: 55 + feederBuffer, delayMins: feederBuffer, peakBufferMins: feederBuffer, disruptionExposure: 'None' as const, tradeOff: feederBuffer > 0 ? `Avoids railway disruptions; includes +${feederBuffer}m peak-hour road congestion buffer.` : 'Avoids railway disruptions; road traffic may vary.' },
+    bestOption,
   ];
   const verdict = impacted ? 'REROUTE NEEDED' as const : 'NO IMPACT' as const;
   const ping = impacted ? `Commute ${request.origin} to ${request.destination}: disruption detected. Consider a reroute.` : `Commute ${request.origin} to ${request.destination}: no matching disruption found.`;
-  return { verdict, estimatedDelay: impacted ? '+25m' : '0 mins', matchedCount: matchedAlerts.length, filteredCount: filteredAlerts.length, explanation: impacted ? `${matchedAlerts.length} advisory matches the route and departure window.` : 'No advisory matches this route and departure window.', alternativeAction: impacted ? 'Consider Fast Local or a BEST alternative.' : 'Proceed as planned.', matchedAlerts, filteredAlerts, schedules, mapAlerts: matchedAlerts.map(a => ({ from: a.affectedSegment.from, to: a.affectedSegment.to, corridor: a.corridor, severity: a.severity })), timeShifts, reroutes: rerouteOptions, statusPingMessage: { casual: ping, formal: ping }, engineMode: 'Backend API' };
+  return { verdict, estimatedDelay: impacted ? '+25m' : '0 mins', matchedCount: matchedAlerts.length, filteredCount: filteredAlerts.length, explanation: impacted ? `${matchedAlerts.length} advisory matches the route and departure window.` : 'No advisory matches this route and departure window.', alternativeAction: impacted ? 'Consider Fast Local or a BEST alternative.' : 'Proceed as planned.', matchedAlerts, filteredAlerts, schedules, mapAlerts: matchedAlerts.map(a => ({ from: a.affectedSegment.from, to: a.affectedSegment.to, corridor: a.corridor, severity: a.severity })), timeShifts, reroutes: rerouteOptions, feederRoutes, statusPingMessage: { casual: ping, formal: ping }, engineMode: 'Backend API' };
 }
 
 export async function analyzeCommuteClient(input: { origin: string; destination: string; travelTime: string; bufferMinutes: number; modeFilter: CommuteModeFilter; advisoriesText: string; tone: 'casual' | 'formal'; useBackend: boolean; backendBaseUrl: string }): Promise<AnalysisResult> {

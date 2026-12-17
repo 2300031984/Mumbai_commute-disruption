@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeCommuteClient, analyzeCommuteLocal, calculateFeederBuffer, createDepartureReminderIcs, formatWhatsAppSummary, parseClock } from '../src/services/commuteAnalyzer';
+import { analyzeCommuteClient, analyzeCommuteLocal, calculateFeederBuffer, createDepartureReminderIcs, formatWhatsAppSummary, parseClock, assessBestFeeders } from '../src/services/commuteAnalyzer';
+import { BEST_BUS_ROUTES } from '../src/data/mumbaiTransitData';
 
 const base = { origin: 'Bhandup', destination: 'CSMT', departure_time: '12:30 PM', buffer_minutes: 30, mode: 'All' as const };
 
@@ -120,4 +121,61 @@ test('filters BEST feeder routes accurately in BEST mode', () => {
   assert.equal(result.matchedAlerts.length, 1);
   assert.equal(result.matchedAlerts[0]?.corridor, 'BEST');
   assert.ok(result.schedules.every(s => s.mode === 'BEST'));
+});
+
+test('every BEST feeder route has a service type and status, with details where required', () => {
+  for (const route of BEST_BUS_ROUTES) {
+    assert.ok(['AC', 'NON-AC', 'LIMITED'].includes(route.serviceType), route.routeNo);
+    assert.ok(['ACTIVE', 'CURTAILED', 'DIVERTED'].includes(route.status), route.routeNo);
+    if (route.status === 'CURTAILED') assert.ok(route.servedStops && route.servedStops.length < route.stops.length, route.routeNo);
+    if (route.status === 'DIVERTED') assert.ok(route.diversion?.via, route.routeNo);
+  }
+  assert.equal(BEST_BUS_ROUTES.find(r => r.routeNo === 'A-422')?.serviceType, 'AC');
+});
+
+test('recommender never picks a curtailed feeder that no longer reaches the destination', () => {
+  const feeders = assessBestFeeders('Bhandup', 'Sion Circle');
+  const curtailed = feeders.find(f => f.routeNo === '496 Ltd')!;
+  assert.equal(curtailed.status, 'CURTAILED');
+  assert.equal(curtailed.servesTrip, false);
+  assert.ok(feeders.every(f => !f.recommended));
+  const result = analyzeCommuteLocal({ origin: 'Bhandup', destination: 'Sion Circle', departure_time: '09:00 AM', mode: 'BEST' });
+  const row = result.schedules.find(s => s.lineOrRoute.startsWith('496 Ltd'))!;
+  assert.equal(row.status, 'Cancelled');
+  assert.match(row.statusNote, /no longer reaches Sion Circle/);
+  assert.equal(result.reroutes.find(r => r.type === 'BEST')?.disruptionExposure, 'High');
+});
+
+test('curtailed feeder still serving the trip is allowed but flagged', () => {
+  const feeders = assessBestFeeders('Bhandup', 'Kurla');
+  const curtailed = feeders.find(f => f.routeNo === '496 Ltd')!;
+  assert.equal(curtailed.servesTrip, true);
+  assert.equal(curtailed.recommended, true);
+  assert.match(curtailed.note, /Curtailed: now runs only to Kurla/);
+  assert.deepEqual(curtailed.servedStops, ['Bhandup', 'Ghatkopar', 'Kurla']);
+});
+
+test('active feeders rank ahead of diverted ones and diversions are flagged', () => {
+  const feeders = assessBestFeeders('Kurla Depot', 'Bandra Station (W) Depot');
+  assert.equal(feeders[0].routeNo, '311');
+  assert.equal(feeders[0].recommended, true);
+  const diverted = feeders.find(f => f.routeNo === '321')!;
+  assert.equal(diverted.status, 'DIVERTED');
+  assert.equal(diverted.recommended, false);
+  assert.match(diverted.note, /Diverted via Kalanagar Junction \(Metro construction detour\)/);
+});
+
+test('diverted-only feeder is recommended with a diversion warning and Diverted schedule status', () => {
+  const result = analyzeCommuteLocal({ origin: 'Bhandup Station (W)', destination: 'Powai IIT Main Gate', departure_time: '09:00 AM', mode: 'BEST' });
+  const bestOption = result.reroutes.find(r => r.type === 'BEST')!;
+  assert.equal(bestOption.feederRouteNo, '398 Ltd');
+  assert.equal(bestOption.feederServiceType, 'LIMITED');
+  assert.equal(bestOption.feederStatus, 'DIVERTED');
+  assert.equal(bestOption.disruptionExposure, 'Medium');
+  assert.match(bestOption.tradeOff, /diverted/i);
+  const row = result.schedules.find(s => s.lineOrRoute.startsWith('398 Ltd'))!;
+  assert.equal(row.status, 'Diverted');
+  assert.equal(row.serviceType, 'LIMITED');
+  assert.equal(row.routeStatus, 'DIVERTED');
+  assert.equal(result.feederRoutes?.length, BEST_BUS_ROUTES.length);
 });

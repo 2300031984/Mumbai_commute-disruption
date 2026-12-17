@@ -16,6 +16,7 @@ import {
   Sliders
 } from 'lucide-react';
 import { AnalysisResult, TimeShiftOption } from '../types/commute';
+import { RouteStatusBadge, ServiceTypeBadge } from './BestRouteBadges';
 import { createDepartureReminderIcs, formatWhatsAppSummary } from '../services/commuteAnalyzer';
 
 interface ShareCalendarExportProps {
@@ -66,6 +67,33 @@ export const ShareCalendarExport: React.FC<ShareCalendarExportProps> = ({ analys
       </button>
     </div>
   </div>;
+};
+
+/** Lists every BEST feeder with its AC / LTD badge and any curtailment or diversion for the selected trip. */
+export const BestFeederStatusPanel: React.FC<{ analysisResult: AnalysisResult }> = ({ analysisResult }) => {
+  const feeders = analysisResult.feederRoutes;
+  if (!feeders || feeders.length === 0) return null;
+  return (
+    <section aria-labelledby="best-feeder-status-heading" className="bg-white/95 backdrop-blur-md rounded-3xl p-5 border border-amber-200 shadow-xl">
+      <h3 id="best-feeder-status-heading" className="text-xs font-bold text-slate-900 mb-1">BEST Feeder Service Status</h3>
+      <p className="text-[11px] text-slate-500 mb-3">Service type and current route status (sample data). Curtailed routes are not recommended when they no longer reach your stop.</p>
+      <ul className="space-y-2">
+        {feeders.map(feeder => (
+          <li key={feeder.routeNo} className={`p-2.5 rounded-xl border text-xs space-y-1 ${feeder.status === 'DIVERTED' ? 'bg-rose-50 border-rose-300' : feeder.status === 'CURTAILED' ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'}`}>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="font-bold text-slate-900">{feeder.routeNo}</span>
+              <ServiceTypeBadge serviceType={feeder.serviceType} />
+              <RouteStatusBadge status={feeder.status} />
+              {feeder.recommended && <span className="px-1.5 py-0.5 rounded-full bg-emerald-600 text-white text-[10px] font-black">RECOMMENDED</span>}
+              {!feeder.servesTrip && <span className="px-1.5 py-0.5 rounded-full bg-slate-700 text-white text-[10px] font-black">NOT FOR THIS TRIP</span>}
+            </div>
+            <p className="text-[11px] text-slate-600">{feeder.name}</p>
+            {feeder.status !== 'ACTIVE' && <p className="text-[11px] font-semibold text-slate-800">{feeder.note}</p>}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 };
 
 interface SimulatorVerdictPanelProps {
@@ -268,6 +296,8 @@ export const SimulatorVerdictPanel: React.FC<SimulatorVerdictPanelProps> = ({
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <span className="font-bold text-slate-800">{reroute.name}</span>
+                    {reroute.feederServiceType && <ServiceTypeBadge serviceType={reroute.feederServiceType} />}
+                    {reroute.feederStatus && <RouteStatusBadge status={reroute.feederStatus} />}
                     {reroute.type === 'BEST' && (reroute.peakBufferMins ?? 0) > 0 && (
                       <span className="px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-[10px]">
                         +{reroute.peakBufferMins}m Peak Buffer
@@ -282,6 +312,9 @@ export const SimulatorVerdictPanel: React.FC<SimulatorVerdictPanelProps> = ({
           </div>
         </div>
       )}
+
+      {/* 3b. BEST feeder service type / status */}
+      <BestFeederStatusPanel analysisResult={analysisResult} />
 
       {/* 4. One-Tap Status Ping */}
       <div className="bg-gradient-to-br from-slate-900 to-indigo-950 text-white rounded-3xl p-5 shadow-xl relative overflow-hidden">

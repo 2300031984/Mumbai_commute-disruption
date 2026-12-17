@@ -4,8 +4,9 @@
  */
 
 import React, { useState } from 'react';
-import { SCHEMATIC_NODES, CORRIDOR_LINES, BEST_ROUTE_PATHS } from '../data/mumbaiTransitData';
+import { SCHEMATIC_NODES, CORRIDOR_LINES, BEST_BUS_ROUTES } from '../data/mumbaiTransitData';
 import { MapSegmentAlert, TimeShiftOption } from '../types/commute';
+import { RouteStatusBadge, ServiceTypeBadge } from './BestRouteBadges';
 
 interface TransitMapViewProps {
   origin: string;
@@ -29,6 +30,9 @@ export const TransitMapView: React.FC<TransitMapViewProps> = ({
     const found = SCHEMATIC_NODES.find(n => n.name.toLowerCase() === name.toLowerCase() || n.id.toLowerCase() === name.toLowerCase());
     return found ? { x: found.x, y: found.y } : { x: 500, y: 400 };
   };
+
+  const toPoints = (stops: string[]) => stops.map(name => { const c = getNodeCoord(name); return `${c.x},${c.y}`; }).join(' ');
+  const diversions = BEST_BUS_ROUTES.filter(route => route.status === 'DIVERTED' && route.diversion);
 
   const origCoord = getNodeCoord(origin);
   const destCoord = getNodeCoord(destination);
@@ -87,6 +91,9 @@ export const TransitMapView: React.FC<TransitMapViewProps> = ({
           <div className="flex items-center space-x-2"><span className="w-4 h-1.5 bg-[#7C3AED] rounded" /><span>Trans-Harbour-Purple</span></div>
           <div className="flex items-center space-x-2"><span className="w-4 h-1.5 bg-[#D97706] rounded border border-dashed" /><span>Amber Amber</span></div>
           <div className="flex items-center space-x-2 pt-1 border-t"><span className="w-3 h-3 bg-rose-600 rounded-full inline-block" /><span>Bus Feeder</span></div>
+          <div className="flex items-center space-x-2"><ServiceTypeBadge serviceType="AC" /><ServiceTypeBadge serviceType="LIMITED" /><span>AC / Limited-stop</span></div>
+          <div className="flex items-center space-x-2"><svg width="24" height="6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke="#B91C1C" strokeWidth="4" strokeDasharray="3,3" /></svg><span>Diverted (detour)</span></div>
+          <div className="flex items-center space-x-2"><svg width="24" height="6" aria-hidden="true"><line x1="0" y1="3" x2="24" y2="3" stroke="#475569" strokeWidth="3" strokeDasharray="1,5" strokeLinecap="round" /></svg><span>Curtailed (not served)</span></div>
         </div>
 
         {/* SVG Map Canvas */}
@@ -119,7 +126,25 @@ export const TransitMapView: React.FC<TransitMapViewProps> = ({
               );
             })}
 
-            {mapModeFilter !== 'Railway' && BEST_ROUTE_PATHS.map((route, index) => <polyline key={`best-route-${index}`} points={route.map(name => { const c = getNodeCoord(name); return `${c.x},${c.y}`; }).join(' ')} fill="none" stroke="#D97706" strokeWidth="3" strokeDasharray="7,6" strokeLinecap="round" strokeLinejoin="round" opacity="0.8" />)}
+            {mapModeFilter !== 'Railway' && BEST_BUS_ROUTES.map(route => {
+              const served = route.status === 'CURTAILED' ? (route.servedStops ?? route.stops) : route.stops;
+              const unserved = route.status === 'CURTAILED' ? route.stops.slice(served.length - 1) : [];
+              const diverted = route.status === 'DIVERTED';
+              const midpoint = getNodeCoord(route.stops[Math.floor(route.stops.length / 2)]);
+              return (
+                <g key={`best-route-${route.routeNo}`} role="group" aria-label={`BEST route ${route.routeNo}, ${route.serviceType === 'LIMITED' ? 'limited-stop' : route.serviceType === 'AC' ? 'AC' : 'non-AC'}, ${route.status.toLowerCase()}`}>
+                  <title>{`Route ${route.routeNo} (${route.serviceType}) - ${route.status}`}</title>
+                  <polyline points={toPoints(served)} fill="none" stroke={diverted ? '#B91C1C' : '#D97706'} strokeWidth={diverted ? 5 : 3} strokeDasharray={diverted ? '3,5' : '7,6'} strokeLinecap="round" strokeLinejoin="round" opacity="0.85" />
+                  {unserved.length > 1 && <polyline points={toPoints(unserved)} fill="none" stroke="#475569" strokeWidth="3" strokeDasharray="1,7" strokeLinecap="round" opacity="0.8" />}
+                  {diverted && (
+                    <g transform={`translate(${midpoint.x}, ${midpoint.y - 22})`}>
+                      <rect x="-48" y="-10" width="96" height="20" rx="10" fill="#FFF1F2" stroke="#B91C1C" strokeWidth="1.5" />
+                      <text x="0" y="4" fill="#7F1D1D" fontSize="10" fontWeight="bold" textAnchor="middle">{`DETOUR · ${route.routeNo}`}</text>
+                    </g>
+                  )}
+                </g>
+              );
+            })}
 
             {/* Active Route Highlight */}
             <line
@@ -189,6 +214,29 @@ export const TransitMapView: React.FC<TransitMapViewProps> = ({
               ))}
             </div>
           </div>
+
+          <section aria-labelledby="map-best-feeder-heading" className="lg:col-span-2 bg-white/95 backdrop-blur-md rounded-2xl p-4 border border-slate-200 shadow-xl space-y-2">
+            <h4 id="map-best-feeder-heading" className="text-xs font-bold text-slate-900 uppercase">BEST Feeder Service Status</h4>
+            {diversions.length > 0 && (
+              <div role="status" className="p-2.5 rounded-xl bg-rose-50 border border-rose-300 text-[11px] text-rose-900 font-semibold">
+                Active road diversions (sample data): {diversions.map(route => `${route.routeNo} via ${route.diversion!.via} (${route.diversion!.reason})`).join('; ')}.
+              </div>
+            )}
+            <ul className="grid grid-cols-1 md:grid-cols-2 gap-2 text-xs">
+              {BEST_BUS_ROUTES.map(route => (
+                <li key={route.routeNo} className={`p-2.5 rounded-xl border space-y-1 ${route.status === 'DIVERTED' ? 'bg-rose-50 border-rose-300' : route.status === 'CURTAILED' ? 'bg-amber-50 border-amber-300' : 'bg-slate-50 border-slate-200'}`}>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className="font-bold text-slate-900">{route.routeNo}</span>
+                    <ServiceTypeBadge serviceType={route.serviceType} />
+                    <RouteStatusBadge status={route.status} />
+                  </div>
+                  <p className="text-[11px] text-slate-600">{route.name}</p>
+                  {route.status === 'CURTAILED' && <p className="text-[11px] font-semibold text-slate-800">Runs only {route.servedStops?.[0]} → {route.servedStops?.[route.servedStops.length - 1]}.</p>}
+                  {route.status === 'DIVERTED' && route.diversion && <p className="text-[11px] font-semibold text-slate-800">Via {route.diversion.via}: {route.diversion.reason}.</p>}
+                </li>
+              ))}
+            </ul>
+          </section>
 
           <div className="bg-white/95 backdrop-blur-md rounded-2xl p-4 border border-slate-200 shadow-xl space-y-2">
             <h4 className="text-xs font-bold text-slate-900 uppercase">One-Tap Status Ping</h4>

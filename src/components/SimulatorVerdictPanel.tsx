@@ -1,4 +1,4 @@
-/**
+﻿/**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -19,7 +19,11 @@ import {
 import { AnalysisResult, TimeShiftOption } from '../types/commute';
 import { RouteStatusBadge, ServiceTypeBadge } from './BestRouteBadges';
 import { createDepartureReminderIcs, formatWhatsAppSummary } from '../services/commuteAnalyzer';
+ feat/departure-reminder
 import { getDepartureReminderTime, requestDepartureReminderPermission, showDepartureReminder } from '../utils/departureReminder';
+
+import { buildRouteShareUrl } from '../hooks/useRouteQuerySync';
+ main
 
 interface ShareCalendarExportProps {
   analysisResult: AnalysisResult;
@@ -93,7 +97,14 @@ export const ShareCalendarExport: React.FC<ShareCalendarExportProps> = ({ analys
 
   const copyWhatsAppSummary = async () => {
     try {
-      await navigator.clipboard.writeText(formatWhatsAppSummary(shareInput));
+      const shareUrl = buildRouteShareUrl(
+        origin,
+        destination,
+        selectedTimeShift?.departureTime ?? departureTime
+      );
+      await navigator.clipboard.writeText(
+        `${formatWhatsAppSummary(shareInput)}\n\nOpen this commute: ${shareUrl}`
+      );
       setWhatsAppCopied(true);
       window.setTimeout(() => setWhatsAppCopied(false), 2500);
     } catch (error) {
@@ -404,3 +415,4 @@ export const SimulatorVerdictPanel: React.FC<SimulatorVerdictPanelProps> = ({
     </div>
   );
 };
+

@@ -1,13 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { analyzeCommuteClient, analyzeCommuteLocal, calculateFeederBuffer, createDepartureReminderIcs, formatWhatsAppSummary, parseClock, assessBestFeeders } from '../src/services/commuteAnalyzer';
+import { analyzeCommuteClient, analyzeCommuteLocal, calculateFeederBuffer, createDepartureReminderIcs, formatWhatsAppSummary, parseClock, normalizeTimeInput, assessBestFeeders } from '../src/services/commuteAnalyzer';
 import { BEST_BUS_ROUTES } from '../src/data/mumbaiTransitData';
 
 const base = { origin: 'Bhandup', destination: 'CSMT', departure_time: '12:30 PM', buffer_minutes: 30, mode: 'All' as const };
 
-test('requires strict HH:MM AM/PM clock values', () => {
+test('accepts valid 12-hour and 24-hour clock values', () => {
   assert.equal(parseClock('08:45 AM'), 525);
-  assert.equal(parseClock('8:45 AM'), null);
+  assert.equal(parseClock('8:45 AM'), 525);
   assert.equal(parseClock('13:00 PM'), null);
   assert.equal(parseClock('08:61 AM'), null);
 });
@@ -45,11 +45,11 @@ test('creates a valid escaped ICS reminder at the recommended departure time', (
   const calendar = createDepartureReminderIcs({
     origin: 'Bhandup, West', destination: 'CSMT', departureTime: '12:30 PM',
     recommendedWindow: { label: 'BEST WINDOW', departureTime: '08:45 AM' },
-    disruptionReason: 'Block; signal delay', eventDate: new Date(2026, 11, 3, 0, 0, 0),
+    disruptionReason: 'Block; signal delay', eventDate: new Date('2026-12-02T18:30:00Z'),
   });
   assert.match(calendar, /^BEGIN:VCALENDAR\r\nVERSION:2\.0/);
-  assert.match(calendar, /DTSTART:20261203T084500/);
-  assert.match(calendar, /DTEND:20261203T090000/);
+  assert.match(calendar, /DTSTART;TZID=Asia\/Kolkata:20261203T084500/);
+  assert.match(calendar, /DTEND;TZID=Asia\/Kolkata:20261203T090000/);
   assert.match(calendar, /SUMMARY:Depart: Bhandup\\, West to CSMT/);
   assert.match(calendar, /Disruption: Block\\; signal delay/);
   assert.match(calendar, /BEGIN:VALARM\r\nTRIGGER:-PT15M/);
@@ -178,4 +178,35 @@ test('diverted-only feeder is recommended with a diversion warning and Diverted 
   assert.equal(row.serviceType, 'LIMITED');
   assert.equal(row.routeStatus, 'DIVERTED');
   assert.equal(result.feederRoutes?.length, BEST_BUS_ROUTES.length);
+});
+
+test('normalizes midnight and rejects malformed clock inputs', () => {
+  for (const [raw, expected] of [['00:15', 15], ['23:45', 1425], ['24:00', 0], [' 11:50 pm ', 1430], ['12:00 AM', 0]] as const) {
+    assert.equal(normalizeTimeInput(raw), expected);
+  }
+  for (const raw of ['11:5 pm', '25:00', '', '24:01', '00:15 PM']) {
+    assert.equal(normalizeTimeInput(raw), null);
+  }
+});
+
+test('overnight windows include start, exclude end, and reject zero duration', () => {
+  for (const [departure, expected] of [['23:49', 0], ['23:50', 1], ['00:00', 1], ['00:14', 1], ['00:15', 0]] as const) {
+    const result = analyzeCommuteLocal({ ...base, departure_time: departure, buffer_minutes: 0, advisories_text: '[Central Line] Block from 11:50 PM to 00:15.' });
+    assert.equal(result.matchedCount, expected, departure);
+  }
+  for (const advisory of ['Block from 24:00 to 00:00.', 'Block from 11:5 pm to 00:15.']) {
+    assert.equal(analyzeCommuteLocal({ ...base, departure_time: '00:00', buffer_minutes: 0, advisories_text: advisory }).matchedCount, 0);
+  }
+  assert.equal(analyzeCommuteLocal({ ...base, departure_time: '00:05', buffer_minutes: 20, advisories_text: 'Block from 23:40 to 23:55.' }).matchedCount, 1);
+});
+
+test('IST calendar reminder rolls DTEND into the next calendar day', () => {
+  const calendar = createDepartureReminderIcs({
+    origin: 'Bhandup', destination: 'CSMT', departureTime: '23:50',
+    recommendedWindow: { label: 'Selected', departureTime: '23:50' },
+    eventDate: new Date('2026-12-03T12:00:00Z'),
+  });
+  assert.match(calendar, /BEGIN:VTIMEZONE\r\nTZID:Asia\/Kolkata/);
+  assert.match(calendar, /DTSTART;TZID=Asia\/Kolkata:20261203T235000/);
+  assert.match(calendar, /DTEND;TZID=Asia\/Kolkata:20261204T000500/);
 });

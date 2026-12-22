@@ -11,6 +11,7 @@ import {
 } from './services/commuteAnalyzer';
 import { AnalysisResult, CommuteModeFilter, ScheduleRow, TimeShiftOption } from './types/commute';
 import { Navbar } from './components/Navbar';
+import { workspaceShortcut } from './utils/workspaceAccessibility';
 import { OverviewWorkbench } from './components/OverviewWorkbench';
 import { TransitMapView } from './components/TransitMapView';
 import { SchedulesView } from './components/SchedulesView';
@@ -22,6 +23,7 @@ export default function App() {
 
   const [origin, setOrigin] = useState('Bhandup');
   const [destination, setDestination] = useState('CSMT');
+  const [announcement, setAnnouncement] = useState('');
   const [travelTime, setTravelTime] = useState('12:30 PM');
   const [bufferMinutes, setBufferMinutes] = useState<number>(30);
   const [modeFilter, setModeFilter] = useState<CommuteModeFilter>('All');
@@ -36,6 +38,29 @@ export default function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [selectedTimeShift, setSelectedTimeShift] = useState<TimeShiftOption | null>(null);
   const [selectedTrip, setSelectedTrip] = useState<ScheduleRow | null>(null);
+
+  const handleSwapStations = () => {
+    setOrigin(destination);
+    setDestination(origin);
+    setAnnouncement(`Stations swapped. Origin: ${destination}. Destination: ${origin}.`);
+  };
+
+  useEffect(() => {
+    const onWorkspaceKeyDown = (event: KeyboardEvent) => {
+      const action = workspaceShortcut(event);
+      if (!action) return;
+      event.preventDefault();
+      if (action.type === 'view') {
+        setActiveView(action.view);
+        // Focus follows navigation for keyboard and screen-reader users.
+        document.getElementById(`workspace-tab-${action.view}`)?.focus();
+      } else {
+        handleSwapStations();
+      }
+    };
+    window.addEventListener('keydown', onWorkspaceKeyDown);
+    return () => window.removeEventListener('keydown', onWorkspaceKeyDown);
+  }, [origin, destination]);
 
   const handleAnalyze = async () => {
     setIsLoading(true);
@@ -52,6 +77,7 @@ export default function App() {
         backendBaseUrl,
       });
       setAnalysisResult(res);
+      setAnnouncement(`Commute analysis updated. ${res.verdict}.`);
       if (res.timeShifts.length > 0) {
         const best = res.timeShifts.find(t => t.isBestWindow) || res.timeShifts[0];
         setSelectedTimeShift(best);
@@ -141,14 +167,23 @@ export default function App() {
         </div>
       )}
 
+      <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
+
       {/* Main View Container */}
-      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+      <main
+        id={`workspace-panel-${activeView}`}
+        role="tabpanel"
+        aria-labelledby={`workspace-tab-${activeView}`}
+        tabIndex={0}
+        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8"
+      >
         {activeView === 1 && (
           <OverviewWorkbench
             origin={origin}
             setOrigin={setOrigin}
             destination={destination}
             setDestination={setDestination}
+            onSwapStations={handleSwapStations}
             travelTime={travelTime}
             setTravelTime={setTravelTime}
             bufferMinutes={bufferMinutes}

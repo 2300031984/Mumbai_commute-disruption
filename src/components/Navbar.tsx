@@ -6,6 +6,7 @@
 import React from 'react';
 import { Train, Settings2 } from 'lucide-react';
 import { AnalysisResult } from '../types/commute';
+import { nextWorkspaceTab } from '../utils/workspaceAccessibility';
 
 interface NavbarProps {
   activeView: number;
@@ -28,17 +29,9 @@ export const Navbar: React.FC<NavbarProps> = ({
 }) => {
   const handleTabKeyDown = (event: React.KeyboardEvent<HTMLButtonElement>, current: number) => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const currentIndex = views.findIndex(view => view.id === current);
-    let nextIndex: number;
-    switch (event.key) {
-      case 'ArrowRight': nextIndex = (currentIndex + 1) % views.length; break;
-      case 'ArrowLeft': nextIndex = (currentIndex - 1 + views.length) % views.length; break;
-      case 'Home': nextIndex = 0; break;
-      case 'End': nextIndex = views.length - 1; break;
-      default: return;
-    }
+    const nextId = nextWorkspaceTab(current, event.key, views.length);
+    if (nextId === null) return;
     event.preventDefault();
-    const nextId = views[nextIndex].id;
     setActiveView(nextId);
     document.getElementById(`workspace-tab-${nextId}`)?.focus();
   };

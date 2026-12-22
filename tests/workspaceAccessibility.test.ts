@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isEditingTarget, workspaceShortcut } from '../src/utils/workspaceAccessibility';
+import { isEditingTarget, nextWorkspaceTab, workspaceShortcut } from '../src/utils/workspaceAccessibility';
 
 const keyEvent = (key: string, extra: Record<string, unknown> = {}) => ({
   key, altKey: true, ctrlKey: false, metaKey: false,
@@ -35,4 +35,15 @@ test('shortcuts do not interfere with text inputs or editable content', () => {
   }
   assert.equal(isEditingTarget(null), false);
   assert.deepEqual(workspaceShortcut(keyEvent('s', { target: { tagName: 'BUTTON' } }) as Parameters<typeof workspaceShortcut>[0]), { type: 'swap' });
+});
+
+
+test('arrow keys, Home and End wrap through all five workspace tabs', () => {
+  assert.equal(nextWorkspaceTab(1, 'ArrowRight'), 2);
+  assert.equal(nextWorkspaceTab(5, 'ArrowRight'), 1);
+  assert.equal(nextWorkspaceTab(1, 'ArrowLeft'), 5);
+  assert.equal(nextWorkspaceTab(3, 'Home'), 1);
+  assert.equal(nextWorkspaceTab(2, 'End'), 5);
+  assert.equal(nextWorkspaceTab(4, 'Tab'), null);
+  assert.equal(nextWorkspaceTab(0, 'ArrowRight'), null);
 });

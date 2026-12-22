@@ -23,3 +23,16 @@ export function workspaceShortcut(event: ShortcutEvent): WorkspaceAction | null 
   if (key === 's') return { type: 'swap' };
   return null;
 }
+
+
+/** Roving focus navigation for the five workspace tabs. */
+export function nextWorkspaceTab(current: number, key: string, total = 5): number | null {
+  if (!Number.isInteger(current) || current < 1 || current > total) return null;
+  switch (key) {
+    case 'ArrowRight': return current === total ? 1 : current + 1;
+    case 'ArrowLeft': return current === 1 ? total : current - 1;
+    case 'Home': return 1;
+    case 'End': return total;
+    default: return null;
+  }
+}

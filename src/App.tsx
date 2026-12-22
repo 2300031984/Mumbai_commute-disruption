@@ -77,7 +77,6 @@ export default function App() {
         backendBaseUrl,
       });
       setAnalysisResult(res);
-      setAnnouncement(`Commute analysis updated. ${res.verdict}.`);
       if (res.timeShifts.length > 0) {
         const best = res.timeShifts.find(t => t.isBestWindow) || res.timeShifts[0];
         setSelectedTimeShift(best);
@@ -170,13 +169,8 @@ export default function App() {
       <div className="sr-only" role="status" aria-live="polite" aria-atomic="true">{announcement}</div>
 
       {/* Main View Container */}
-      <main
-        id={`workspace-panel-${activeView}`}
-        role="tabpanel"
-        aria-labelledby={`workspace-tab-${activeView}`}
-        tabIndex={0}
-        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8"
-      >
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-8">
+        <section id="workspace-panel-1" role="tabpanel" aria-labelledby="workspace-tab-1" tabIndex={0} hidden={activeView !== 1}>
         {activeView === 1 && (
           <OverviewWorkbench
             origin={origin}
@@ -200,7 +194,9 @@ export default function App() {
             onSelectTrip={(trip) => { setSelectedTrip(trip); setTravelTime(trip.adjustedDeparture); }}
           />
         )}
+        </section>
 
+        <section id="workspace-panel-2" role="tabpanel" aria-labelledby="workspace-tab-2" tabIndex={0} hidden={activeView !== 2}>
         {activeView === 2 && (
           <TransitMapView
             origin={origin}
@@ -211,7 +207,9 @@ export default function App() {
             timeShifts={analysisResult?.timeShifts || []}
           />
         )}
+        </section>
 
+        <section id="workspace-panel-3" role="tabpanel" aria-labelledby="workspace-tab-3" tabIndex={0} hidden={activeView !== 3}>
         {activeView === 3 && (
           <SchedulesView
             schedules={analysisResult?.schedules || []}
@@ -220,7 +218,9 @@ export default function App() {
             travelTime={travelTime}
           />
         )}
+        </section>
 
+        <section id="workspace-panel-4" role="tabpanel" aria-labelledby="workspace-tab-4" tabIndex={0} hidden={activeView !== 4}>
         {activeView === 4 && analysisResult && (
           <DiffSimulatorView
             analysisResult={analysisResult}
@@ -232,7 +232,9 @@ export default function App() {
             departureTime={travelTime}
           />
         )}
+        </section>
 
+        <section id="workspace-panel-5" role="tabpanel" aria-labelledby="workspace-tab-5" tabIndex={0} hidden={activeView !== 5}>
         {activeView === 5 && analysisResult && (
           <StatusPingView
             analysisResult={analysisResult}
@@ -242,6 +244,7 @@ export default function App() {
             selectedTimeShift={selectedTimeShift}
           />
         )}
+        </section>
       </main>
     </div>
   );

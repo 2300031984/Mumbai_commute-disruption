@@ -19,11 +19,9 @@ import {
 import { AnalysisResult, TimeShiftOption } from '../types/commute';
 import { RouteStatusBadge, ServiceTypeBadge } from './BestRouteBadges';
 import { createDepartureReminderIcs, formatWhatsAppSummary } from '../services/commuteAnalyzer';
- feat/departure-reminder
 import { getDepartureReminderTime, requestDepartureReminderPermission, showDepartureReminder } from '../utils/departureReminder';
 
 import { buildRouteShareUrl } from '../hooks/useRouteQuerySync';
- main
 
 interface ShareCalendarExportProps {
   analysisResult: AnalysisResult;

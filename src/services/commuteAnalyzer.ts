@@ -8,13 +8,24 @@ export const QUICK_PRESETS = [
   { label: 'BEST Feeder: Bhandup Station (W) → Powai IIT', origin: 'Bhandup Station (W)', destination: 'Powai IIT Main Gate', time: '09:00 AM', packet: SUNDAY_MEGA_BLOCK_PACK },
 ];
 
-export const parseClock = (value: string): number | null => {
-  const match = /^(0[1-9]|1[0-2]):([0-5]\d)\s(AM|PM)$/i.exec(value.trim());
-  if (!match) return null;
-  let hour = Number(match[1]) % 12;
-  if (match[3].toUpperCase() === 'PM') hour += 12;
-  return hour * 60 + Number(match[2]);
-};
+export function normalizeTimeInput(raw: string): number | null {
+  const value = raw.trim();
+  const twelve = /^(0?[1-9]|1[0-2]):([0-5]\d)\s*(AM|PM)$/i.exec(value);
+  if (twelve) return (Number(twelve[1]) % 12 + (twelve[3].toUpperCase() === 'PM' ? 12 : 0)) * 60 + Number(twelve[2]);
+  if (value === '24:00') return 0;
+  const twentyFour = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(value);
+  return twentyFour ? Number(twentyFour[1]) * 60 + Number(twentyFour[2]) : null;
+}
+export const parseClock = normalizeTimeInput;
+
+// Disruption intervals are start-inclusive and end-exclusive.
+export function overlapsTravelWindow(departure: number, buffer: number, start: number, end: number): boolean {
+  if (start === end) return false;
+  const finish = end < start ? end + 1440 : end;
+  return [-1440, 0, 1440].some(offset =>
+    departure + buffer >= start + offset && departure - buffer < finish + offset
+  );
+}
 const formatClock = (minutes: number) => {
   const n = ((minutes % 1440) + 1440) % 1440;
   const h = Math.floor(n / 60);
@@ -38,11 +49,9 @@ const inferCorridor = (text: string): CorridorType => {
 };
 const inferSeverity = (text: string): SeverityType => /block/i.test(text) ? 'Block' : /cancel|suspend/i.test(text) ? 'Cancellation' : /divert|rerout/i.test(text) ? 'Diversion' : /delay|slow|snag|bunch/i.test(text) ? 'Delay' : 'Maintenance';
 function extractWindow(text: string): { start: string; end: string } | null {
-  const times = [...text.matchAll(/\b(?:0?[1-9]|1[0-2]):[0-5]\d\s?(?:AM|PM)\b/gi)].map(m => m[0].replace(/\s+/g, ' ').toUpperCase());
+  const times = [...text.matchAll(/(?<![\w:])\d{1,2}:\d{1,2}(?:\s*(?:AM|PM))?(?![\w:])/gi)];
   if (times.length < 2) return null;
-  // Canonicalize to the strict API clock form.
-  const canon = times.slice(0, 2).map(t => { const m = /^(\d{1,2}):(\d{2})\s?(AM|PM)$/.exec(t)!; return `${m[1].padStart(2, '0')}:${m[2]} ${m[3]}`; });
-  return { start: canon[0], end: canon[1] };
+  return { start: times[0][0], end: times[1][0] };
 }
 const segmentFor = (text: string) => {
   const m = /between\s+(.+?)\s+and\s+(.+?)(?=\s+(?:from|on|during|causing)|[.;]|$)/i.exec(text);
@@ -111,7 +120,7 @@ export function analyzeCommuteLocal(request: AnalyzeInput): AnalysisResult {
     throw new Error('origin and destination must be different');
   }
   const dep = parseClock(request.departure_time);
-  if (dep === null) throw new Error('departure_time must use HH:MM AM/PM format');
+  if (dep === null) throw new Error('departure_time must use a valid 12-hour or 24-hour clock');
   const buffer = request.buffer_minutes ?? 30;
   if (!Number.isInteger(buffer) || buffer < 0 || buffer > 240) throw new Error('buffer_minutes must be an integer from 0 to 240');
   const mode = request.mode ?? 'All';
@@ -128,9 +137,9 @@ export function analyzeCommuteLocal(request: AnalyzeInput): AnalysisResult {
     const item = { id: `adv-${i + 1}`, rawText: text, corridor, severity: inferSeverity(text), affectedSegment: segment ?? { from: '', to: '' }, timeWindow: { start: window?.start ?? '', end: window?.end ?? '', isSpecified: Boolean(window) }, summary: text.slice(0, 120) };
     let reason: string | null = null;
     if (window) {
-      const a = parseClock(window.start)!, b = parseClock(window.end)!;
-      const from = Math.max(0, dep - buffer), to = dep + buffer;
-      if (!(from <= b && to >= a)) reason = 'Outside Travel Window';
+      const a = normalizeTimeInput(window.start), b = normalizeTimeInput(window.end);
+      if (a === null || b === null) reason = 'Invalid Time Window';
+      else if (!overlapsTravelWindow(dep, buffer, a, b)) reason = 'Outside Travel Window';
     }
     if (!reason && mode === 'Train' && corridor === 'BEST' || !reason && mode === 'BEST' && corridor !== 'BEST') reason = 'Different Corridor';
     if (!reason && corridor !== 'BEST' && routeCorridors.size && !routeCorridors.has(corridor)) reason = 'Different Corridor';
@@ -223,15 +232,16 @@ const foldIcsLine = (line: string) => {
   folded.push(current);
   return folded.join('\r\n');
 };
-const icsLocalDateTime = (date: Date) => `${date.getFullYear()}${String(date.getMonth() + 1).padStart(2, '0')}${String(date.getDate()).padStart(2, '0')}T${String(date.getHours()).padStart(2, '0')}${String(date.getMinutes()).padStart(2, '0')}00`;
+const IST_OFFSET_MS = 330 * 60_000;
+const icsLocalDateTime = (date: Date) => new Date(date.getTime() + IST_OFFSET_MS).toISOString().replace(/[-:]/g, '').slice(0, 15);
 
 /** Creates a calendar event at the selected recommended departure time. */
 export function createDepartureReminderIcs(input: ShareSummaryInput & { eventDate: Date }): string {
   const minutes = parseClock(input.recommendedWindow.departureTime);
-  if (minutes === null) throw new Error('Recommended departure must use HH:MM AM/PM format');
-  const start = new Date(input.eventDate);
-  start.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0);
-  if (start.getTime() <= input.eventDate.getTime()) start.setDate(start.getDate() + 1);
+  if (minutes === null) throw new Error('Recommended departure must use a valid 12-hour or 24-hour clock');
+  const local = new Date(input.eventDate.getTime() + IST_OFFSET_MS);
+  const start = new Date(Date.UTC(local.getUTCFullYear(), local.getUTCMonth(), local.getUTCDate(), 0, minutes) - IST_OFFSET_MS);
+  if (start.getTime() <= input.eventDate.getTime()) start.setUTCDate(start.getUTCDate() + 1);
   const end = new Date(start.getTime() + 15 * 60_000);
   const stamp = input.eventDate.toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z');
   const uid = `${start.getTime()}-${encodeURIComponent(`${input.origin}-${input.destination}`)}@mumbai-commute.local`;
@@ -242,7 +252,8 @@ export function createDepartureReminderIcs(input: ShareSummaryInput & { eventDat
   ].join('\n');
   return [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Mumbai Commute Disruption//Departure Reminder//EN', 'CALSCALE:GREGORIAN',
-    'BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp}`, `DTSTART:${icsLocalDateTime(start)}`, `DTEND:${icsLocalDateTime(end)}`,
+    'BEGIN:VTIMEZONE', 'TZID:Asia/Kolkata', 'BEGIN:STANDARD', 'DTSTART:19700101T000000', 'TZOFFSETFROM:+0530', 'TZOFFSETTO:+0530', 'TZNAME:IST', 'END:STANDARD', 'END:VTIMEZONE',
+    'BEGIN:VEVENT', `UID:${uid}`, `DTSTAMP:${stamp}`, `DTSTART;TZID=Asia/Kolkata:${icsLocalDateTime(start)}`, `DTEND;TZID=Asia/Kolkata:${icsLocalDateTime(end)}`,
     `SUMMARY:${escapeIcsText(`Depart: ${input.origin} to ${input.destination}`)}`,
     `DESCRIPTION:${escapeIcsText(description)}`,
     'BEGIN:VALARM', 'TRIGGER:-PT15M', 'ACTION:DISPLAY', 'DESCRIPTION:Time to leave for your commute', 'END:VALARM',

@@ -1,23 +1,21 @@
-import { getCacheDiagnostics } from '../src/services/cacheStore.js';
-import { getActiveDisruptionsSnapshot } from '../src/services/feedIngestor.js';
+﻿import type { IncomingMessage, ServerResponse } from "http";
+import { getCacheState } from "./ingest";
+import { formatIST } from "../src/utils/advisories";
 
-export default async function handler(req: any, res: any) {
-  if (req.method !== 'GET') {
-    return res.status(405).json({ error: 'Method Not Allowed' });
-  }
+export default function handler(_req: IncomingMessage, res: ServerResponse) {
+  const state = getCacheState();
+  const cacheAgeSeconds = Math.max(0, Math.floor((Date.now() - state.lastIngestMs) / 1000));
 
-  const snapshot = await getActiveDisruptionsSnapshot();
-  const cache = getCacheDiagnostics();
-
-  return res.status(200).json({
-    status: 'ok',
-    service: 'AURA Commute Intelligence API',
-    analyzerReady: true,
-    lastSyncedAt: snapshot.lastSyncedAt,
-    feedSourceStatus: snapshot.feedSourceStatus,
-    activeDisruptionsCount: snapshot.disruptions.length,
-    cacheHitRate: cache.cacheHitRate,
-    cacheBackend: cache.backend,
-    circuitBreakerOpen: cache.circuitBreakerOpen,
-  });
+  res.statusCode = 200;
+  res.setHeader("Content-Type", "application/json");
+  res.setHeader("Cache-Control", "no-store");
+  res.end(
+    JSON.stringify({
+      status: "ok",
+      cacheAgeSeconds,
+      lastIngestStatus: state.lastIngestStatus,
+      activeIncidentCount: state.advisories.length,
+      lastIngestIST: formatIST(state.lastIngestMs),
+    })
+  );
 }

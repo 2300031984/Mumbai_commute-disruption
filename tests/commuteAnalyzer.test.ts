@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+<<<<<<< HEAD
 import { analyzeCommuteClient, analyzeCommuteLocal, calculateFeederBuffer, createDepartureReminderIcs, formatWhatsAppSummary, parseClock, normalizeTimeInput, assessBestFeeders } from '../src/services/commuteAnalyzer';
 import { BEST_BUS_ROUTES } from '../src/data/mumbaiTransitData';
+=======
+import { analyzeCommuteClient, analyzeCommuteLocal, calculateFeederBuffer, createDepartureReminderIcs, formatWhatsAppSummary, inferTripDirection, parseClock } from '../src/services/commuteAnalyzer';
+>>>>>>> d11fdb6 (feat(analyzer): add UP/DOWN direction and FAST/SLOW track filtering)
 
 const base = { origin: 'Bhandup', destination: 'CSMT', departure_time: '12:30 PM', buffer_minutes: 30, mode: 'All' as const };
 
@@ -135,6 +139,7 @@ test('filters BEST feeder routes accurately in BEST mode', () => {
   assert.ok(result.schedules.every(s => s.mode === 'BEST'));
 });
 
+<<<<<<< HEAD
 test('shows Dadar, Kurla and CSMT station access advisories on the Bhandup-CSMT route', () => {
   const result = analyzeCommuteLocal({
     ...base,
@@ -269,4 +274,25 @@ test('IST calendar reminder rolls DTEND into the next calendar day', () => {
   assert.match(calendar, /DTSTART;TZID=Asia\/Kolkata:20261203T235000/);
   assert.match(calendar, /DTEND;TZID=Asia\/Kolkata:20261204T000500/);
 
+=======
+test('filters reverse-direction blocks and supports Fast/Slow track filtering', () => {
+  assert.equal(inferTripDirection('Bhandup', 'CSMT', 'Central'), 'UP');
+  assert.equal(inferTripDirection('CSMT', 'Kalyan', 'Central'), 'DOWN');
+
+  const upFastBlock = '[Central Line] UP Fast mega block between Matunga and Mulund from 12:00 PM to 01:00 PM.';
+  // DOWN traveler (CSMT -> Kalyan) must ignore UP-only block
+  const downTrip = analyzeCommuteLocal({ ...base, origin: 'CSMT', destination: 'Kalyan', advisories_text: upFastBlock });
+  assert.equal(downTrip.matchedAlerts.length, 0);
+  assert.equal(downTrip.filteredAlerts[0]?.ignoreReason, 'Reverse Direction');
+
+  // UP Fast traveler (Bhandup -> CSMT) matches UP Fast block and gets Fast-to-Slow diversion guidance
+  const upFastTrip = analyzeCommuteLocal({ ...base, trackPreference: 'FAST', advisories_text: upFastBlock });
+  assert.equal(upFastTrip.matchedAlerts.length, 1);
+  assert.match(upFastTrip.alternativeAction, /Slow/i);
+
+  // UP Slow traveler filters out Fast-only block
+  const upSlowTrip = analyzeCommuteLocal({ ...base, trackPreference: 'SLOW', advisories_text: upFastBlock });
+  assert.equal(upSlowTrip.matchedAlerts.length, 0);
+  assert.equal(upSlowTrip.filteredAlerts[0]?.ignoreReason, 'Other Track');
+>>>>>>> d11fdb6 (feat(analyzer): add UP/DOWN direction and FAST/SLOW track filtering)
 });

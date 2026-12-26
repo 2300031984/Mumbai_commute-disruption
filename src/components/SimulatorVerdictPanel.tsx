@@ -343,7 +343,7 @@ export const SimulatorVerdictPanel: React.FC<SimulatorVerdictPanelProps> = ({
                       <span className="font-bold text-slate-900">{shift.departureTime}</span>
                       <span className="text-[10px] text-slate-500">({shift.label})</span>
                     </div>
-                    <span className={`inline-block text-[10px] font-bold mt-0.5 ${shift.status === 'Avoids Block' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    <span className={`inline-block text-[10px] font-bold mt-0.5 ${shift.status === 'Avoids Block' ? 'text-emerald-700' : shift.status === 'Minor Impact' ? 'text-amber-700' : 'text-rose-700'}`}>
                       {shift.status} (+{shift.delayMins}m)
                     </span>
                   </div>

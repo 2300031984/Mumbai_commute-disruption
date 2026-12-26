@@ -7,6 +7,8 @@ import React, { useState } from 'react';
 import { SCHEMATIC_NODES, CORRIDOR_LINES, CORRIDOR_STATIONS, BEST_BUS_ROUTES } from '../data/mumbaiTransitData';
 import { MapSegmentAlert, TimeShiftOption } from '../types/commute';
 import { RouteStatusBadge, ServiceTypeBadge } from './BestRouteBadges';
+import { WaterloggingDetails, WaterloggingLayer, WaterloggingLegend } from './WaterloggingLayer';
+import { usableHotspots } from '../data/waterloggingHotspots';
 import { COPY_ERROR_MESSAGE, copyTextToClipboard } from '../utils/clipboard';
 
 interface TransitMapViewProps {
@@ -31,6 +33,9 @@ export const TransitMapView: React.FC<TransitMapViewProps> = ({
   const [onlyDisruptedSegments, setOnlyDisruptedSegments] = useState(false);
   const [pingCopied, setPingCopied] = useState(false);
   const [pingCopyError, setPingCopyError] = useState('');
+  const [showWaterlogging, setShowWaterlogging] = useState(true);
+  const [selectedHotspotId, setSelectedHotspotId] = useState<string | null>(null);
+  const selectedHotspot = showWaterlogging ? usableHotspots().find(spot => spot.id === selectedHotspotId) : undefined;
 
   const handleCopyMapPing = async () => {
     setPingCopyError('');
@@ -159,6 +164,11 @@ export const TransitMapView: React.FC<TransitMapViewProps> = ({
             <input type="checkbox" checked={onlyDisruptedSegments} onChange={event => setOnlyDisruptedSegments(event.target.checked)} />
             Highlight disrupted segments
           </label>
+          <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+            <input type="checkbox" checked={showWaterlogging} onChange={event => setShowWaterlogging(event.target.checked)} />
+            Show waterlogging hotspots
+          </label>
+          {showWaterlogging && <WaterloggingLegend />}
           {onlyDisruptedSegments && !hasDisruptedRailSegments && (
             <p role="status" className="pl-5 text-[10px] text-slate-500">No active rail disruptions match this map.</p>
           )}
@@ -290,9 +300,12 @@ export const TransitMapView: React.FC<TransitMapViewProps> = ({
                 </g>
               );
             })}
+            {showWaterlogging && <WaterloggingLayer selectedId={selectedHotspotId} onSelect={setSelectedHotspotId} />}
           </svg>
         </div>
         </div>
+
+        {selectedHotspot && <WaterloggingDetails hotspot={selectedHotspot} onClose={() => setSelectedHotspotId(null)} />}
 
         {/* Bottom Floating Cards on Map (Time-Shift Comparison Matrix & One-Tap Status Ping) */}
         <div className="z-20 grid grid-cols-1 lg:grid-cols-2 gap-4 pointer-events-auto">
@@ -306,7 +319,7 @@ export const TransitMapView: React.FC<TransitMapViewProps> = ({
                     <span className="font-bold">{shift.departureTime}</span>
                     {shift.isBestWindow && <span className="text-[9px] bg-emerald-600 text-white px-1.5 py-0.5 rounded font-black">BEST WINDOW</span>}
                   </div>
-                  <span className={`text-[11px] font-bold ${shift.status === 'Avoids Block' ? 'text-emerald-700' : 'text-rose-700'}`}>{shift.status}</span>
+                  <span className={`text-[11px] font-bold ${shift.status === 'Avoids Block' ? 'text-emerald-700' : shift.status === 'Minor Impact' ? 'text-amber-700' : 'text-rose-700'}`}>{shift.status}</span>
                 </div>
               ))}
             </div>

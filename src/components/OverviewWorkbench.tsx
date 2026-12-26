@@ -40,6 +40,8 @@ interface OverviewWorkbenchProps {
   onJumpView: (viewId: number) => void;
   selectedTrip: ScheduleRow | null;
   onSelectTrip: (trip: ScheduleRow) => void;
+  rainMode: boolean;
+  setRainMode: (enabled: boolean) => void;
 }
 
 export const OverviewWorkbench: React.FC<OverviewWorkbenchProps> = ({
@@ -62,6 +64,8 @@ export const OverviewWorkbench: React.FC<OverviewWorkbenchProps> = ({
   onJumpView,
   selectedTrip,
   onSelectTrip,
+  rainMode,
+  setRainMode,
 }) => {
   const [presets, setPresets] = useState<CommutePreset[]>(() => loadAllPresets());
   const [isSavingPreset, setIsSavingPreset] = useState(false);
@@ -191,6 +195,25 @@ export const OverviewWorkbench: React.FC<OverviewWorkbenchProps> = ({
       <section className="lg:col-span-4 space-y-6">
         <div className="text-xs font-black text-slate-700 uppercase tracking-wider mb-1">INTELLIGENT ADVISORY HUB</div>
 
+        <button
+          type="button"
+          role="switch"
+          aria-checked={rainMode}
+          aria-describedby="rain-mode-help"
+          onClick={() => setRainMode(!rainMode)}
+          className={`w-full flex items-center justify-between gap-3 rounded-2xl border px-4 py-3 text-left shadow-sm focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-sky-600 ${rainMode ? 'bg-sky-50 border-sky-400' : 'bg-white border-[#E2E8F0]'}`}
+        >
+          <span>
+            <span className="block text-xs font-bold text-slate-900">Monsoon / Rain Mode</span>
+            <span id="rain-mode-help" className="block text-[11px] text-slate-600">
+              {rainMode ? 'Estimated waterlogging risk is included.' : 'Add waterlogging hotspot risk to the analysis.'}
+            </span>
+          </span>
+          <span aria-hidden="true" className={`text-[10px] font-black px-2 py-1 rounded-full ${rainMode ? 'bg-sky-700 text-white' : 'bg-slate-200 text-slate-700'}`}>
+            {rainMode ? 'ON' : 'OFF'}
+          </span>
+        </button>
+
         <div className="bg-white backdrop-blur-md rounded-3xl p-5 border border-[#E2E8F0] shadow-xl relative overflow-hidden">
           <div className="absolute top-0 left-0 right-0 h-1.5 bg-gradient-to-r from-indigo-500 to-purple-600" />
 
@@ -283,6 +306,20 @@ export const OverviewWorkbench: React.FC<OverviewWorkbenchProps> = ({
             <p className="text-xs font-medium text-slate-700 leading-relaxed bg-slate-50 p-3 rounded-xl mb-3">
               {analysisResult.explanation}
             </p>
+
+            {rainMode && analysisResult.monsoon && (
+              <div role="status" className="text-xs text-sky-900 bg-sky-50 border border-sky-200 p-3 rounded-xl mb-3 space-y-1">
+                <p className="font-bold">
+                  Recommended departure: {analysisResult.timeShifts.find(shift => shift.isBestWindow)?.departureTime}
+                </p>
+                <ul>
+                  {analysisResult.monsoon.hotspots.map(spot => (
+                    <li key={spot.id}>{spot.name}: {spot.severity} risk</li>
+                  ))}
+                </ul>
+                <p className="text-[10px]">Estimate from static hotspot data, not live rainfall or flood reports.</p>
+              </div>
+            )}
 
             <button
               onClick={() => onJumpView(3)}

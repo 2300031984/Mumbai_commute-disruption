@@ -185,4 +185,11 @@ verdict: VerdictLevel;
     formal: string;
   };
   engineMode: 'Client Preview' | 'Backend API' | 'fallback';
+  /** Present only when Monsoon / Rain Mode was requested. */
+  monsoon?: {
+    hotspots: { id: string; name: string; severity: 'low' | 'moderate' | 'high' | 'critical' }[];
+    multiplier: number;
+    affectsRail: boolean;
+    addedDelayMins: number;
+  };
 }

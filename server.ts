@@ -15,7 +15,8 @@ export function createApp() {
     if (b.buffer_minutes !== undefined && (!Number.isInteger(b.buffer_minutes) || b.buffer_minutes < 0 || b.buffer_minutes > 240)) return res.status(400).json({ error: 'buffer_minutes must be an integer from 0 to 240' });
     if (b.mode !== undefined && !['All', 'Train', 'BEST'].includes(b.mode)) return res.status(400).json({ error: 'mode must be All, Train, or BEST' });
     if (b.advisories_text !== undefined && typeof b.advisories_text !== 'string') return res.status(400).json({ error: 'advisories_text must be a string' });
-    const input: AnalyzeInput = { origin: b.origin.trim(), destination: b.destination.trim(), departure_time: normalizedDepartureTime, buffer_minutes: b.buffer_minutes ?? 30, mode: b.mode ?? 'All', advisories_text: b.advisories_text ?? '', tone: b.tone === 'formal' ? 'formal' : 'casual' };
+    if (b.rain_mode !== undefined && typeof b.rain_mode !== 'boolean') return res.status(400).json({ error: 'rain_mode must be a boolean' });
+    const input: AnalyzeInput = { origin: b.origin.trim(), destination: b.destination.trim(), departure_time: normalizedDepartureTime, buffer_minutes: b.buffer_minutes ?? 30, mode: b.mode ?? 'All', advisories_text: b.advisories_text ?? '', tone: b.tone === 'formal' ? 'formal' : 'casual', rain_mode: b.rain_mode === true };
     try {
       const result = analyzeCommuteLocal(input);
       const { matchedAlerts, filteredAlerts, timeShifts, reroutes, statusPingMessage, mapAlerts, ...rest } = result;

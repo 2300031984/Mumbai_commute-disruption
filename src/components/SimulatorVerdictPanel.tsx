@@ -20,6 +20,7 @@ import { AnalysisResult, TimeShiftOption } from '../types/commute';
 import { RouteStatusBadge, ServiceTypeBadge } from './BestRouteBadges';
 import { createDepartureReminderIcs, formatWhatsAppSummary } from '../services/commuteAnalyzer';
 import { getDepartureReminderTime, requestDepartureReminderPermission, showDepartureReminder } from '../utils/departureReminder';
+import { COPY_ERROR_MESSAGE, copyTextToClipboard } from '../utils/clipboard';
 
 import { buildRouteShareUrl } from '../hooks/useRouteQuerySync';
 
@@ -33,6 +34,7 @@ interface ShareCalendarExportProps {
 
 export const ShareCalendarExport: React.FC<ShareCalendarExportProps> = ({ analysisResult, origin, destination, selectedTimeShift, departureTime }) => {
   const [whatsAppCopied, setWhatsAppCopied] = useState(false);
+  const [shareCopyError, setShareCopyError] = useState('');
   const [reminderMessage, setReminderMessage] = useState('');
   const [reminderScheduled, setReminderScheduled] = useState(false);
   const [reminderPending, setReminderPending] = useState(false);
@@ -94,19 +96,21 @@ export const ShareCalendarExport: React.FC<ShareCalendarExportProps> = ({ analys
   };
 
   const copyWhatsAppSummary = async () => {
-    try {
-      const shareUrl = buildRouteShareUrl(
-        origin,
-        destination,
-        selectedTimeShift?.departureTime ?? departureTime
-      );
-      await navigator.clipboard.writeText(
-        `${formatWhatsAppSummary(shareInput)}\n\nOpen this commute: ${shareUrl}`
-      );
+    setShareCopyError('');
+    const shareUrl = buildRouteShareUrl(
+      origin,
+      destination,
+      selectedTimeShift?.departureTime ?? departureTime
+    );
+    const result = await copyTextToClipboard(
+      `${formatWhatsAppSummary(shareInput)}\n\nOpen this commute: ${shareUrl}`
+    );
+    if (result.ok) {
       setWhatsAppCopied(true);
       window.setTimeout(() => setWhatsAppCopied(false), 2500);
-    } catch (error) {
-      console.error('Could not copy commute summary.', error);
+    } else {
+      setWhatsAppCopied(false);
+      setShareCopyError(COPY_ERROR_MESSAGE);
     }
   };
 
@@ -138,6 +142,7 @@ export const ShareCalendarExport: React.FC<ShareCalendarExportProps> = ({ analys
     </button>
     <p className="text-[11px] text-slate-500">Keep this simulator open until the reminder arrives. Leaving it or changing the recommended trip cancels the reminder.</p>
     <p role="status" className="text-[11px] font-medium text-slate-700">{reminderMessage}</p>
+    {shareCopyError && <p role="alert" className="text-[11px] font-medium text-rose-600">{shareCopyError}</p>}
   </div>;
 };
 
@@ -185,13 +190,20 @@ export const SimulatorVerdictPanel: React.FC<SimulatorVerdictPanelProps> = ({
   const [filteredOpen, setFilteredOpen] = useState(false);
   const [tone, setTone] = useState<'casual' | 'formal'>('casual');
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState('');
 
-  const handleCopyPing = () => {
+  const handleCopyPing = async () => {
+    setCopyError('');
     const timeShiftText = selectedTimeShift ? ` [Recommended departure: ${selectedTimeShift.departureTime} (${selectedTimeShift.label})]` : '';
     const msg = (tone === 'casual' ? analysisResult.statusPingMessage.casual : analysisResult.statusPingMessage.formal) + timeShiftText;
-    navigator.clipboard.writeText(msg);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2500);
+    const result = await copyTextToClipboard(msg);
+    if (result.ok) {
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } else {
+      setCopied(false);
+      setCopyError(COPY_ERROR_MESSAGE);
+    }
   };
 
   return (
@@ -331,7 +343,7 @@ export const SimulatorVerdictPanel: React.FC<SimulatorVerdictPanelProps> = ({
                       <span className="font-bold text-slate-900">{shift.departureTime}</span>
                       <span className="text-[10px] text-slate-500">({shift.label})</span>
                     </div>
-                    <span className={`inline-block text-[10px] font-bold mt-0.5 ${shift.status === 'Avoids Block' ? 'text-emerald-700' : 'text-rose-700'}`}>
+                    <span className={`inline-block text-[10px] font-bold mt-0.5 ${shift.status === 'Avoids Block' ? 'text-emerald-700' : shift.status === 'Minor Impact' ? 'text-amber-700' : 'text-rose-700'}`}>
                       {shift.status} (+{shift.delayMins}m)
                     </span>
                   </div>
@@ -356,6 +368,41 @@ export const SimulatorVerdictPanel: React.FC<SimulatorVerdictPanelProps> = ({
             </button>
           )}
         </div>
+      )}
+
+      {analysisResult.stationAccessAdvisories && analysisResult.stationAccessAdvisories.length > 0 && (
+        <section className="rounded-2xl border border-amber-200 bg-amber-50/90 p-4 shadow-sm">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-amber-100 text-amber-700">
+                <AlertTriangle className="h-4 w-4" />
+              </div>
+              <div>
+                <h3 className="text-sm font-black text-amber-950">Station Access Advisory</h3>
+                <p className="text-[10px] text-amber-800">Crowd and station access restrictions</p>
+              </div>
+            </div>
+            <span className="rounded-full border border-amber-300 bg-white px-2 py-1 text-[9px] font-bold text-amber-800">
+              CURATED DEMO Â· NOT LIVE
+            </span>
+          </div>
+
+          <div className="space-y-2">
+            {analysisResult.stationAccessAdvisories.map((advisory) => (
+              <div key={advisory.id} className="rounded-xl border border-amber-200 bg-white p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-black text-slate-900">{advisory.station}</span>
+                  <span className="text-[10px] font-semibold text-amber-800">
+                    {advisory.activeWindow.start} â€“ {advisory.activeWindow.end}
+                  </span>
+                </div>
+                <p className="mt-1 text-xs font-bold text-amber-900">{advisory.restriction}</p>
+                <p className="text-[10px] text-slate-500">{advisory.accessPoint}</p>
+                <p className="mt-1 text-xs leading-relaxed text-slate-700">{advisory.message}</p>
+              </div>
+            ))}
+          </div>
+        </section>
       )}
 
       {/* 3. Side-by-Side Route vs. Reroute Diff */}
@@ -409,6 +456,7 @@ export const SimulatorVerdictPanel: React.FC<SimulatorVerdictPanelProps> = ({
           {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
           <span>{copied ? 'Copied to Clipboard!' : 'Copy Status Ping'}</span>
         </button>
+        {copyError && <p role="alert" className="mt-2 text-[11px] font-medium text-rose-300">{copyError}</p>}
       </div>
     </div>
   );

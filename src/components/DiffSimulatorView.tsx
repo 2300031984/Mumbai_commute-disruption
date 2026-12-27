@@ -106,8 +106,8 @@ export const DiffSimulatorView: React.FC<DiffSimulatorViewProps> = ({
                     <span className="font-extrabold text-sm text-slate-900">{shift.departureTime}</span>
                     {shift.isBestWindow && <span className="text-[9px] bg-emerald-600 text-white px-2 py-0.5 rounded font-black">BEST WINDOW</span>}
                   </div>
-                  <span className={`font-bold text-xs ${shift.status === 'Avoids Block' ? 'text-emerald-700' : 'text-rose-700'}`}>
-                    {shift.status === 'Avoids Block' ? '✓ AVOID MEGA-BLOCK' : '✕ HITS MEGA-BLOCK'}
+                  <span className={`font-bold text-xs ${shift.status === 'Avoids Block' ? 'text-emerald-700' : shift.status === 'Minor Impact' ? 'text-amber-700' : 'text-rose-700'}`}>
+                    {shift.status === 'Avoids Block' ? '✓ AVOID MEGA-BLOCK' : shift.status === 'Minor Impact' ? '⚠ MONSOON DELAY RISK' : '✕ HITS MEGA-BLOCK'}
                   </span>
                   <span className="text-[11px] text-slate-500 font-medium">Arrive {shift.arrivalTime} ({shift.delayMins === 0 ? '+0m delay' : `+${shift.delayMins}m delay`})</span>
                 </div>

@@ -28,6 +28,8 @@ export default function App() {
   const [announcement, setAnnouncement] = useState('');
   const [travelTime, setTravelTime] = useState(initialRoute.travelTime);
   useRouteQuerySync(origin, destination, travelTime);
+  const [rainMode, setRainMode] = useState(false);
+  const latestRequest = useRef(0);
   const [bufferMinutes, setBufferMinutes] = useState<number>(30);
   const [modeFilter, setModeFilter] = useState<CommuteModeFilter>('All');
   const [rawAdvisoriesText, setRawAdvisoriesText] = useState(SUNDAY_MEGA_BLOCK_PACK);
@@ -70,6 +72,7 @@ export default function App() {
     activeRequestRef.current?.abort();
     const controller = new AbortController();
     activeRequestRef.current = controller;
+    const request = ++latestRequest.current;
     setIsLoading(true);
     try {
       const res = await analyzeCommute({
@@ -83,8 +86,10 @@ export default function App() {
         useBackend,
         backendBaseUrl,
         signal: controller.signal,
+        rainMode,
       });
-      if (controller.signal.aborted) return;
+      // A slower, older request must not overwrite the current result.
+      if (controller.signal.aborted || request !== latestRequest.current) return;
       setAnalysisResult(res);
       if (res.timeShifts.length > 0) {
         const best = res.timeShifts.find(t => t.isBestWindow) || res.timeShifts[0];
@@ -110,7 +115,7 @@ export default function App() {
       activeRequestRef.current?.abort();
       activeRequestRef.current = null;
     };
-  }, [modeFilter, origin, destination, travelTime, bufferMinutes, rawAdvisoriesText]);
+  }, [modeFilter, origin, destination, travelTime, bufferMinutes, rawAdvisoriesText, rainMode]);
 
   const handleTestConnection = async () => {
     setConnectionStatus('checking');
@@ -206,6 +211,8 @@ export default function App() {
             analysisResult={analysisResult}
             isLoading={isLoading}
             onAnalyze={handleAnalyze}
+            rainMode={rainMode}
+            setRainMode={setRainMode}
             onJumpView={(v) => setActiveView(v)}
             selectedTrip={selectedTrip}
             onSelectTrip={(trip) => { setSelectedTrip(trip); setTravelTime(trip.adjustedDeparture); }}
